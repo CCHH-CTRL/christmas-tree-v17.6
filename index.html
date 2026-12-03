@@ -117,7 +117,6 @@ body.lit .sign{opacity:1}
     <div class="cd-cell"><span class="cd-num" id="m">00</span><span class="cd-lab">分</span></div>
     <div class="cd-cell"><span class="cd-num" id="s">00</span><span class="cd-lab">秒</span></div>
   </div>
-  <div class="photo-hint" id="photoHint">尚未添加照片 · 点「添加照片」把自己的照片挂上树</div>
 </div>
 
 <div class="sign">CHRISTMAS TREE · V17.6</div>
@@ -880,12 +879,10 @@ var btnMode = document.getElementById('btnMode');
 var photoHint = document.getElementById('photoHint');
 
 function updateHint(){
-  if (!photos.length){
-    photoHint.textContent = '尚未添加照片 · 点「添加照片」把自己的照片挂上树';
-  } else {
-    photoHint.textContent = '已添加 ' + photos.length + ' 张照片 · 当前：' +
-      (mode === 'mosaic' ? '照片拼树' : '照片挂饰');
-  }
+  if (!photoHint) return;
+  photoHint.textContent = photos.length
+    ? ('已添加 ' + photos.length + ' 张照片 · 当前：' + (mode === 'mosaic' ? '照片拼树' : '照片挂饰'))
+    : '';
 }
 
 function addFiles(files){
