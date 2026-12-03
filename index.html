@@ -3,7 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Christmas Tree · v17.6</title>
+<title>圣诞树 v17.6 · 愿所有的光都落在你身上</title>
+<meta name="description" content="一棵会发光的圣诞树：3D 螺旋灯串、落雪、圣诞倒计时与星火特效，点开就能玩。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Christmas Tree v17.6">
+<meta property="og:title" content="圣诞树 v17.6 · 愿所有的光都落在你身上">
+<meta property="og:description" content="3D 灯串圣诞树 + 落雪 + 圣诞倒计时，点开就能玩。">
+<meta property="og:url" content="https://cchh-ctrl.github.io/christmas-tree-v17.6/">
+<meta property="og:image" content="https://cchh-ctrl.github.io/christmas-tree-v17.6/share-cover.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="圣诞树 v17.6 · 愿所有的光都落在你身上">
+<meta name="twitter:description" content="3D 灯串圣诞树 + 落雪 + 圣诞倒计时，点开就能玩。">
+<meta name="twitter:image" content="https://cchh-ctrl.github.io/christmas-tree-v17.6/share-cover.jpg">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#04060e;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
@@ -37,6 +50,23 @@ h1{margin-top:10px;font-family:Georgia,"Songti SC","STSong",serif;font-weight:40
 .btn span{display:inline-block;line-height:1}
 .sign{position:fixed;z-index:3;left:0;right:0;bottom:calc(clamp(14px,3.4vh,32px) + 58px);
   text-align:center;font-size:10px;letter-spacing:.34em;color:#4a5678;pointer-events:none}
+
+/* ===== 分享弹层 ===== */
+.share-mask{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;padding:24px;
+  background:rgba(2,5,14,.72);backdrop-filter:blur(6px)}
+.share-mask.on{display:flex}
+.share-card{position:relative;width:100%;max-width:340px;padding:26px 22px 20px;border-radius:24px;text-align:center;
+  background:linear-gradient(180deg,rgba(24,32,62,.96) 0%,rgba(12,17,36,.98) 100%);
+  border:1px solid rgba(255,225,170,.22);box-shadow:0 24px 70px rgba(0,0,0,.6),0 0 40px rgba(255,190,110,.12) inset}
+.share-close{position:absolute;top:10px;right:14px;width:30px;height:30px;border:0;background:transparent;
+  color:#8fa0c6;font-size:20px;line-height:1;cursor:pointer;border-radius:50%}
+.share-close:hover{color:#ffe9c2}
+.share-title{font-size:13px;letter-spacing:.2em;color:#ffd88a}
+.share-qr{display:block;width:200px;height:200px;margin:16px auto 0;border-radius:14px;background:#fff;padding:8px;
+  box-shadow:0 0 26px rgba(255,200,120,.22)}
+.share-url{margin-top:14px;font-size:11px;color:#8fa0c6;word-break:break-all;line-height:1.5}
+.share-actions{margin-top:16px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.share-tip{margin-top:12px;font-size:10px;letter-spacing:.12em;color:#5f6d92;display:block}
 </style>
 </head>
 <body>
@@ -63,6 +93,22 @@ h1{margin-top:10px;font-family:Georgia,"Songti SC","STSong",serif;font-weight:40
   <div class="btn on" id="btnSnow"><span>落雪</span></div>
   <div class="btn" id="btnMusic"><span>铃儿响叮当</span></div>
   <div class="btn" id="btnBoom"><span>点亮这一刻</span></div>
+  <div class="btn" id="btnShare"><span>分享 · 二维码</span></div>
+</div>
+
+<!-- ===== 视图：分享弹层 ===== -->
+<div class="share-mask" id="shareMask">
+  <div class="share-card">
+    <button class="share-close" id="shareClose" aria-label="关闭">×</button>
+    <div class="share-title">扫码分享这棵圣诞树</div>
+    <img class="share-qr" src="qr.png" alt="圣诞树页面二维码">
+    <div class="share-url" id="shareUrl"></div>
+    <div class="share-actions">
+      <div class="btn" id="btnCopy"><span>复制链接</span></div>
+      <div class="btn" id="btnNative"><span>系统分享</span></div>
+    </div>
+    <span class="share-tip">手机扫一扫，或把链接发给朋友</span>
+  </div>
 </div>
 
 <script>
@@ -458,6 +504,53 @@ function tickCountdown(){
 }
 setInterval(tickCountdown, 1000);
 tickCountdown();
+
+/* ===== 分享 ===== */
+var SHARE_URL = (location.href.split('#')[0]).split('?')[0];
+var shareMask = document.getElementById('shareMask');
+var btnShare = document.getElementById('btnShare');
+
+document.getElementById('shareUrl').textContent = SHARE_URL;
+
+btnShare.addEventListener('click', function(){ shareMask.classList.add('on'); });
+document.getElementById('shareClose').addEventListener('click', function(){ shareMask.classList.remove('on'); });
+shareMask.addEventListener('click', function(e){ if (e.target === shareMask) shareMask.classList.remove('on'); });
+
+function toast(msg){
+  var d = document.createElement('div');
+  d.textContent = msg;
+  d.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:30;' +
+    'padding:10px 18px;border-radius:100px;background:rgba(24,32,62,.94);color:#ffe9c2;' +
+    'font-size:13px;letter-spacing:.08em;border:1px solid rgba(255,225,170,.3);pointer-events:none';
+  document.body.appendChild(d);
+  setTimeout(function(){ d.style.transition = 'opacity .5s'; d.style.opacity = '0'; }, 900);
+  setTimeout(function(){ d.remove(); }, 1500);
+}
+
+function copyLink(){
+  var done = function(){ toast('链接已复制'); };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(SHARE_URL).then(done, fallbackCopy);
+  } else fallbackCopy();
+  function fallbackCopy(){
+    var ta = document.createElement('textarea');
+    ta.value = SHARE_URL; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('请手动复制上方链接'); }
+    ta.remove();
+  }
+}
+
+document.getElementById('btnCopy').addEventListener('click', copyLink);
+document.getElementById('btnNative').addEventListener('click', function(){
+  if (navigator.share){
+    navigator.share({
+      title: '圣诞树 v17.6',
+      text: '愿所有的光都落在你身上',
+      url: SHARE_URL
+    }).catch(function(){});
+  } else { copyLink(); }
+});
 
 /* ===== 启动 ===== */
 layout();
