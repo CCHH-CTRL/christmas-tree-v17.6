@@ -57,10 +57,7 @@ body.lit .controls{opacity:1;pointer-events:auto}
 .btn.on{background:rgba(255,206,120,.22);border-color:rgba(255,215,150,.75);color:#fff6e2;
   box-shadow:0 0 22px rgba(255,190,100,.28) inset,0 0 18px rgba(255,190,100,.18)}
 .btn span{display:inline-block;line-height:1}
-.sign{position:fixed;z-index:4;left:18px;bottom:14px;text-align:left;
-  font-size:9px;letter-spacing:.28em;color:#3e4a68;pointer-events:none;
-  opacity:0;transition:opacity 1.6s ease .9s}
-body.lit .sign{opacity:1}
+.sign{display:none}
 
 /* ===== 开场：点亮按钮 ===== */
 .enter-wrap{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -118,8 +115,6 @@ body.lit .sign{opacity:1}
     <div class="cd-cell"><span class="cd-num" id="s">00</span><span class="cd-lab">秒</span></div>
   </div>
 </div>
-
-<div class="sign">CHRISTMAS TREE · V17.6</div>
 
 <div class="controls">
   <div class="btn on" id="btnLight"><span>闪烁 · 常亮</span></div>
