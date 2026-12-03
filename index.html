@@ -135,6 +135,7 @@ body.lit .controls{opacity:1;pointer-events:auto}
   <div class="btn" id="btnShare"><span>分享 · 二维码</span></div>
   <div class="btn" id="btnUpload"><span>添加照片</span></div>
   <div class="btn" id="btnMode"><span>挂饰 ↔ 照片树</span></div>
+  <div class="btn" id="btnClear" style="display:none"><span>清空照片</span></div>
   <div class="btn on" id="btnDed"><span>寄语</span></div>
 </div>
 <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
@@ -883,13 +884,87 @@ document.getElementById('btnNative').addEventListener('click', function(){
 var fileInput = document.getElementById('fileInput');
 var btnUpload = document.getElementById('btnUpload');
 var btnMode = document.getElementById('btnMode');
+var btnClear = document.getElementById('btnClear');
 var photoHint = document.getElementById('photoHint');
+
+/* ===== 照片本地持久化：存在浏览器 IndexedDB 里，刷新/重开都还在 ===== */
+var PDB_NAME = 'ct_photos_v1', PDB_STORE = 'photos', pdbPromise = null;
+function openPDB(){
+  if (pdbPromise) return pdbPromise;
+  pdbPromise = new Promise(function(res, rej){
+    if (!('indexedDB' in window)) { rej(new Error('no indexeddb')); return; }
+    var rq = indexedDB.open(PDB_NAME, 1);
+    rq.onupgradeneeded = function(e){
+      var db = e.target.result;
+      if (!db.objectStoreNames.contains(PDB_STORE)) db.createObjectStore(PDB_STORE, { keyPath: 'id' });
+    };
+    rq.onsuccess = function(){ res(rq.result); };
+    rq.onerror = function(){ rej(rq.error); };
+  });
+  return pdbPromise;
+}
+function pdbAll(){
+  return openPDB().then(function(db){
+    return new Promise(function(res, rej){
+      var tx = db.transaction(PDB_STORE, 'readonly');
+      var rq = tx.objectStore(PDB_STORE).getAll();
+      rq.onsuccess = function(){ res(rq.result || []); };
+      rq.onerror = function(){ rej(rq.error); };
+    });
+  });
+}
+function pdbPut(rec){
+  return openPDB().then(function(db){
+    return new Promise(function(res, rej){
+      var tx = db.transaction(PDB_STORE, 'readwrite');
+      tx.objectStore(PDB_STORE).put(rec);
+      tx.oncomplete = function(){ res(true); };
+      tx.onerror = function(){ rej(tx.error); };
+    });
+  });
+}
+function pdbClear(){
+  return openPDB().then(function(db){
+    return new Promise(function(res, rej){
+      var tx = db.transaction(PDB_STORE, 'readwrite');
+      tx.objectStore(PDB_STORE).clear();
+      tx.oncomplete = function(){ res(true); };
+      tx.onerror = function(){ rej(tx.error); };
+    });
+  });
+}
+
+/* 压缩成不超过 1100px 的 JPEG dataURL，体积小、存得久 */
+function fileToDataURL(file){
+  return new Promise(function(res, rej){
+    var fr = new FileReader();
+    fr.onload = function(){
+      var im = new Image();
+      im.onload = function(){
+        var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+        var m = Math.max(w, h), lim = 1100;
+        if (m > lim){ w = Math.round(w * lim / m); h = Math.round(h * lim / m); }
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        var c2 = cv.getContext('2d');
+        c2.drawImage(im, 0, 0, w, h);
+        try { res(cv.toDataURL('image/jpeg', 0.82)); }
+        catch (e){ rej(e); }
+      };
+      im.onerror = rej;
+      im.src = fr.result;
+    };
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+}
 
 function updateHint(){
   if (!photoHint) return;
   photoHint.textContent = photos.length
     ? ('已添加 ' + photos.length + ' 张照片 · 当前：' + (mode === 'mosaic' ? '照片拼树' : '照片挂饰'))
     : '';
+  if (btnClear) btnClear.style.display = photos.length ? '' : 'none';
 }
 
 function addFiles(files){
@@ -898,23 +973,59 @@ function addFiles(files){
     f = arr[i];
     if (!/^image\//.test(f.type)) continue;
     if (photos.length >= 30){ toast('最多 30 张照片'); break; }
-    (function(file){
+    fileToDataURL(f).then(function(data){
+      var id = Date.now() + Math.random();
       var im = new Image();
       im.onload = function(){
-        photos.push({ img: im });
+        if (photos.length >= 30) return;
+        photos.push({ img: im, id: id });
+        rebuildPhotoSlots();
+        updateHint();
+        pdbPut({ id: id, data: data }).catch(function(){});
+      };
+      im.src = data;
+    }).catch(function(){ toast('这张图片读取失败'); });
+  }
+}
+
+/* 打开页面时把上次存的照片读回来 */
+function restorePhotos(){
+  pdbAll().then(function(recs){
+    if (!recs || !recs.length) return;
+    recs.sort(function(a, b){ return a.id - b.id; });
+    recs.slice(0, 30).forEach(function(r){
+      var im = new Image();
+      im.onload = function(){
+        photos.push({ img: im, id: r.id });
         rebuildPhotoSlots();
         updateHint();
       };
-      im.src = URL.createObjectURL(file);
-    })(f);
-  }
+      im.src = r.data;
+    });
+  }).catch(function(){});
 }
+restorePhotos();
 
 btnUpload.addEventListener('click', function(){ fileInput.click(); });
 fileInput.addEventListener('change', function(){
   addFiles(fileInput.files);
   fileInput.value = '';
 });
+
+if (btnClear){
+  var clearArmed = 0;
+  btnClear.addEventListener('click', function(){
+    if (!photos.length) return;
+    if (Date.now() - clearArmed > 3000){ clearArmed = Date.now(); toast('再点一次「清空照片」确认清除'); return; }
+    clearArmed = 0;
+    photos.length = 0;
+    photoSlots = [];
+    rebuildPhotoSlots();
+    updateHint();
+    pdbClear().catch(function(){});
+    toast('已清空照片');
+  });
+}
 
 btnMode.addEventListener('click', function(){
   mode = (mode === 'ornament' ? 'mosaic' : 'ornament');
