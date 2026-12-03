@@ -69,6 +69,16 @@ body.lit .controls{opacity:1;pointer-events:auto}
 .btn span{display:inline-block;line-height:1}
 .sign{display:none}
 
+/* 手机：按钮改成 4 列网格，两行放得下，不会横向被裁 */
+@media (max-width:560px){
+  .controls{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;padding:0 6px;bottom:14px;
+    width:100vw;max-width:100vw;left:0;right:auto;box-sizing:border-box}
+  .btn{padding:9px 10px;font-size:10px;letter-spacing:0;box-sizing:border-box}
+  .btn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:9em}
+  .dedication{letter-spacing:.26em;margin-top:18px}
+  .hud{padding-left:12px;padding-right:12px}
+}
+
 /* ===== 开场：点亮按钮 ===== */
 .enter-wrap{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:18px;transition:opacity .7s ease}
@@ -188,6 +198,25 @@ function glowSprite(r, g, b){
   return c;
 }
 
+var dotCache = {};
+function dotSprite(r, g, b){
+  var key = r + '_' + g + '_' + b;
+  if (dotCache[key]) return dotCache[key];
+  var S = 64, c = document.createElement('canvas');
+  c.width = S; c.height = S;
+  var x = c.getContext('2d');
+  var grd = x.createRadialGradient(S/2, S/2, 0, S/2, S/2, S/2);
+  var rl = Math.min(255, r + 55), gl = Math.min(255, g + 55), bl = Math.min(255, b + 55);
+  grd.addColorStop(0.00, 'rgba(' + rl + ',' + gl + ',' + bl + ',1)');
+  grd.addColorStop(0.20, 'rgba(' + r + ',' + g + ',' + b + ',0.95)');
+  grd.addColorStop(0.45, 'rgba(' + r + ',' + g + ',' + b + ',0.28)');
+  grd.addColorStop(1.00, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+  x.fillStyle = grd;
+  x.beginPath(); x.arc(S/2, S/2, S/2, 0, Math.PI * 2); x.fill();
+  dotCache[key] = c;
+  return c;
+}
+
 var PALETTE = [
   [255, 214, 130], [255, 120, 90], [255, 96, 150],
   [120, 214, 255], [130, 255, 190], [198, 168, 255], [255, 255, 255]
@@ -201,8 +230,12 @@ var twinkle = true, snowing = true, bgGlow = null;
 var lastT = 0, pulse = 0;
 
 function layout(){
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
+  var rawDpr = window.devicePixelRatio || 1;
+  /* 手机屏幕像素密度常为 3，之前封顶 2 会被放大显得糊；窄屏放开到 3，桌面仍按 2 */
+  DPR = Math.min(rawDpr, W < 560 ? 3 : 2);
+  /* 像素总量兜底，避免大屏 3x 时掉帧 */
+  while (W * H * DPR * DPR > 3600000 && DPR > 1.6) { DPR = Math.round((DPR - 0.25) * 100) / 100; }
   bgCvs.width = Math.floor(W * DPR); bgCvs.height = Math.floor(H * DPR);
   bgCvs.style.width = W + 'px'; bgCvs.style.height = H + 'px';
   treeCvs.width = Math.floor(W * DPR); treeCvs.height = Math.floor(H * DPR);
@@ -211,10 +244,10 @@ function layout(){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
   var narrow = W < 560;
-  tree.h = narrow ? Math.min(H * 0.40, W * 0.72) : Math.min(H * 0.46, W * 0.80);
+  tree.h = narrow ? Math.min(H * 0.44, W * 0.86) : Math.min(H * 0.46, W * 0.80);
   tree.R = tree.h * 0.30;
   tree.cx = W / 2;
-  tree.baseY = H * (narrow ? 0.82 : 0.88);
+  tree.baseY = H * (narrow ? 0.75 : 0.88);
   tree.fov = tree.h * 2.6;
 
   leaves = []; lights = []; balls = [];
@@ -373,6 +406,10 @@ function frame(t){
     spr = glowSprite(p.col[0], p.col[1], p.col[2]);
     ctx.globalAlpha = al;
     ctx.drawImage(spr, pr.sx - sz / 2, pr.sy - sz / 2, sz, sz);
+    /* 清晰灯芯：小尺寸实心亮点，抵消糊成一团光斑 */
+    var cs = sz * 0.40;
+    ctx.globalAlpha = Math.min(1, al * 0.92);
+    ctx.drawImage(dotSprite(p.col[0], p.col[1], p.col[2]), pr.sx - cs / 2, pr.sy - cs / 2, cs, cs);
   }
 
   /* --- 彩球 --- */
@@ -383,6 +420,9 @@ function frame(t){
     spr = glowSprite(p.col[0], p.col[1], p.col[2]);
     ctx.globalAlpha = al * 0.85;
     ctx.drawImage(spr, pr.sx - sz / 2, pr.sy - sz / 2, sz, sz);
+    ctx.globalAlpha = Math.min(1, al * 0.8);
+    var bs = sz * 0.34;
+    ctx.drawImage(dotSprite(p.col[0], p.col[1], p.col[2]), pr.sx - bs / 2, pr.sy - bs / 2, bs, bs);
   }
 
   /* --- 照片挂饰 --- */
