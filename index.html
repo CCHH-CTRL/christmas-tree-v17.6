@@ -38,6 +38,7 @@ h1{margin-top:10px;font-family:Georgia,"Songti SC","STSong",serif;font-weight:40
 .cd-num{font-family:Georgia,serif;font-size:clamp(20px,3.4vw,30px);color:#fff3d6;
   text-shadow:0 0 16px rgba(255,190,110,.55)}
 .cd-lab{font-size:10px;letter-spacing:.22em;color:#7f8fb5;margin-top:4px}
+.photo-hint{margin-top:14px;font-size:11px;letter-spacing:.10em;color:#8b9cc2}
 .controls{position:fixed;z-index:4;left:0;right:0;bottom:clamp(14px,3.4vh,32px);
   display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:0 18px}
 .btn{display:inline-flex;align-items:center;justify-content:center;
@@ -84,6 +85,7 @@ h1{margin-top:10px;font-family:Georgia,"Songti SC","STSong",serif;font-weight:40
     <div class="cd-cell"><span class="cd-num" id="m">00</span><span class="cd-lab">分</span></div>
     <div class="cd-cell"><span class="cd-num" id="s">00</span><span class="cd-lab">秒</span></div>
   </div>
+  <div class="photo-hint" id="photoHint">尚未添加照片 · 点「添加照片」把自己的照片挂上树</div>
 </div>
 
 <div class="sign">CHRISTMAS TREE · V17.6</div>
@@ -94,7 +96,10 @@ h1{margin-top:10px;font-family:Georgia,"Songti SC","STSong",serif;font-weight:40
   <div class="btn" id="btnMusic"><span>铃儿响叮当</span></div>
   <div class="btn" id="btnBoom"><span>点亮这一刻</span></div>
   <div class="btn" id="btnShare"><span>分享 · 二维码</span></div>
+  <div class="btn" id="btnUpload"><span>添加照片</span></div>
+  <div class="btn" id="btnMode"><span>挂饰 ↔ 照片树</span></div>
 </div>
+<input type="file" id="fileInput" accept="image/*" multiple style="display:none">
 
 <!-- ===== 视图：分享弹层 ===== -->
 <div class="share-mask" id="shareMask">
@@ -165,6 +170,7 @@ function layout(){
   leaves = []; lights = []; balls = [];
   buildTree();
   buildFlakes();
+  if (typeof rebuildPhotoSlots === 'function') rebuildPhotoSlots();
 
   bgGlow = ctx.createRadialGradient(tree.cx, tree.baseY - tree.h * 0.45, 0,
                                     tree.cx, tree.baseY - tree.h * 0.42, tree.h * 1.15);
@@ -277,6 +283,14 @@ function frame(t){
   }
   ctx.globalAlpha = 1;
 
+  if (mode === 'mosaic'){
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    drawMosaic(t, dt);
+    requestAnimationFrame(frame);
+    return;
+  }
+
   /* --- 针叶 --- */
   for (i = 0; i < leaves.length; i++){
     p = leaves[i]; pr = project(p.x, p.y, p.z, ca, sa);
@@ -308,6 +322,9 @@ function frame(t){
     ctx.globalAlpha = al * 0.85;
     ctx.drawImage(spr, pr.sx - sz / 2, pr.sy - sz / 2, sz, sz);
   }
+
+  /* --- 照片挂饰 --- */
+  drawPhotos(ca, sa, t);
 
   /* --- 树顶星 --- */
   drawStar(tree.cx + tiltX, tree.baseY - tree.h + tiltY, tree.h * 0.052, t);
@@ -367,6 +384,180 @@ function drawStar(x, y, r, t){
   }
   ctx.closePath(); ctx.fill();
   ctx.restore();
+}
+
+/* ===== 照片数据 ===== */
+var photos = [], photoSlots = [], mode = 'ornament';
+
+function rebuildPhotoSlots(){
+  photoSlots = [];
+  var n = photos.length;
+  if (!n) return;
+  var h = tree.h, R = tree.R, i, t, y, rad, th;
+  for (i = 0; i < n; i++){
+    t = 0.13 + 0.80 * ((i + 0.5) / n);
+    y = h * t;
+    rad = R * Math.pow(1 - t, 1.02) * 1.04;
+    th = i * 2.39996;
+    photoSlots.push({
+      x: Math.cos(th) * rad, y: y, z: Math.sin(th) * rad,
+      pi: i, ph: Math.random() * 6.283,
+      size: 0.060 + Math.random() * 0.028
+    });
+  }
+}
+
+/* ===== 照片：挂饰模式 ===== */
+function drawPhotos(ca, sa, t){
+  if (!photos.length || !photoSlots.length) return;
+  var list = [], i, s, xr, zr, sc, it, d, im, gs, k, glow;
+  for (i = 0; i < photoSlots.length; i++){
+    s = photoSlots[i];
+    xr = s.x * ca - s.z * sa;
+    zr = s.x * sa + s.z * ca;
+    sc = tree.fov / (tree.fov + zr);
+    list.push({ sx: tree.cx + xr * sc + tiltX, sy: tree.baseY - s.y * sc + tiltY, sc: sc, zr: zr, s: s });
+  }
+  list.sort(function(a, b){ return b.zr - a.zr; });
+
+  for (i = 0; i < list.length; i++){
+    it = list[i];
+    d = tree.h * it.s.size * it.sc;
+    im = photos[it.s.pi % photos.length].img;
+
+    /* 暖光晕 */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.42 + 0.20 * Math.sin(t / 1100 + it.s.ph);
+    glow = glowSprite(255, 214, 140);
+    gs = d * 2.0;
+    ctx.drawImage(glow, it.sx - gs / 2, it.sy - gs / 2, gs, gs);
+    ctx.restore();
+
+    /* 照片圆形裁切 */
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.55 + 0.45 * it.sc;
+    ctx.beginPath(); ctx.arc(it.sx, it.sy, d / 2, 0, Math.PI * 2); ctx.clip();
+    k = Math.max(d / im.width, d / im.height);
+    ctx.drawImage(im, it.sx - im.width * k / 2, it.sy - im.height * k / 2, im.width * k, im.height * k);
+    ctx.restore();
+
+    /* 金色描边 */
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(it.sx, it.sy, d / 2, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,222,160,.85)';
+    ctx.lineWidth = Math.max(1.5, d * 0.035);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 1;
+}
+
+/* ===== 照片：拼树模式 ===== */
+function roundRectPath(x, y, w, hh, r){
+  ctx.beginPath();
+  if (ctx.roundRect){ ctx.roundRect(x, y, w, hh, r); }
+  else {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + hh - r); ctx.quadraticCurveTo(x + w, y + hh, x + w - r, y + hh);
+    ctx.lineTo(x + r, y + hh); ctx.quadraticCurveTo(x, y + hh, x, y + hh - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  }
+  ctx.closePath();
+}
+
+function drawPhotoCell(x, y, size, idx, t, ph){
+  var im = photos.length ? photos[idx % photos.length].img : null;
+  var r = size * 0.14, gs, k, ox, oy;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.16 + 0.10 * Math.sin(t / 900 + ph);
+  gs = size * 1.7;
+  ctx.drawImage(glowSprite(255, 200, 120), x + size / 2 - gs / 2, y + size / 2 - gs / 2, gs, gs);
+  ctx.restore();
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  if (im){
+    ctx.save();
+    roundRectPath(x, y, size, size, r);
+    ctx.clip();
+    k = Math.max(size / im.width, size / im.height);
+    ox = x + size / 2 - im.width * k / 2;
+    oy = y + size / 2 - im.height * k / 2;
+    ctx.drawImage(im, ox, oy, im.width * k, im.height * k);
+    ctx.restore();
+
+    roundRectPath(x, y, size, size, r);
+    ctx.strokeStyle = 'rgba(255,222,160,.55)';
+    ctx.lineWidth = Math.max(1, size * 0.045);
+    ctx.stroke();
+  } else {
+    roundRectPath(x, y, size, size, r);
+    ctx.fillStyle = 'rgba(20,54,40,.82)';
+    ctx.fill();
+    roundRectPath(x, y, size, size, r);
+    ctx.strokeStyle = 'rgba(120,180,140,.30)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+function drawMosaic(t, dt){
+  var baseY = tree.baseY, h = tree.h, top = baseY - h;
+  var rows = Math.max(5, Math.min(14, Math.round(h / Math.max(30, W * 0.075))));
+  var cell = h / rows;
+  var size = cell * 0.90;
+  var baseHalf = h * 0.34;
+  var r, c, halfW, cols, totalW, x, y, idx = 0;
+
+  drawStar(W / 2 + tiltX, top - cell * 0.6 + tiltY, cell * 0.32, t);
+
+  for (r = 0; r < rows; r++){
+    y = top + r * cell + (cell - size) / 2 + tiltY * 0.4;
+    halfW = baseHalf * ((r + 1) / rows);
+    cols = Math.max(1, Math.floor((halfW * 2) / cell));
+    totalW = cols * cell;
+    for (c = 0; c < cols; c++){
+      x = W / 2 - totalW / 2 + c * cell + (cell - size) / 2 + tiltX * 0.4;
+      drawPhotoCell(x, y, size, idx, t, r * 0.15 + c * 0.25);
+      idx++;
+    }
+  }
+
+  if (!photos.length){
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,233,194,.72)';
+    ctx.font = '13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('点「添加照片」，用你的照片拼出这棵树', W / 2, baseY + 36);
+    ctx.textAlign = 'left';
+  }
+
+  /* 火花 */
+  var i, p, al, sz, spr;
+  ctx.globalCompositeOperation = 'lighter';
+  for (i = sparks.length - 1; i >= 0; i--){
+    p = sparks[i];
+    p.life -= dt;
+    if (p.life <= 0){ sparks.splice(i, 1); continue; }
+    p.x += p.vx * (dt / 16.67);
+    p.y += p.vy * (dt / 16.67);
+    p.vy += 0.02 * (dt / 16.67);
+    al = Math.max(0, p.life / p.max);
+    sz = 26 * al + 6;
+    spr = glowSprite(p.c[0], p.c[1], p.c[2]);
+    ctx.globalAlpha = al;
+    ctx.drawImage(spr, p.x - sz / 2, p.y - sz / 2, sz, sz);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 }
 
 /* ===== 交互 ===== */
@@ -550,6 +741,60 @@ document.getElementById('btnNative').addEventListener('click', function(){
       url: SHARE_URL
     }).catch(function(){});
   } else { copyLink(); }
+});
+
+/* ===== 照片上传与模式切换 ===== */
+var fileInput = document.getElementById('fileInput');
+var btnUpload = document.getElementById('btnUpload');
+var btnMode = document.getElementById('btnMode');
+var photoHint = document.getElementById('photoHint');
+
+function updateHint(){
+  if (!photos.length){
+    photoHint.textContent = '尚未添加照片 · 点「添加照片」把自己的照片挂上树';
+  } else {
+    photoHint.textContent = '已添加 ' + photos.length + ' 张照片 · 当前：' +
+      (mode === 'mosaic' ? '照片拼树' : '照片挂饰');
+  }
+}
+
+function addFiles(files){
+  var arr = Array.prototype.slice.call(files || []), i, f;
+  for (i = 0; i < arr.length; i++){
+    f = arr[i];
+    if (!/^image\//.test(f.type)) continue;
+    if (photos.length >= 30){ toast('最多 30 张照片'); break; }
+    (function(file){
+      var im = new Image();
+      im.onload = function(){
+        photos.push({ img: im });
+        rebuildPhotoSlots();
+        updateHint();
+      };
+      im.src = URL.createObjectURL(file);
+    })(f);
+  }
+}
+
+btnUpload.addEventListener('click', function(){ fileInput.click(); });
+fileInput.addEventListener('change', function(){
+  addFiles(fileInput.files);
+  fileInput.value = '';
+});
+
+btnMode.addEventListener('click', function(){
+  mode = (mode === 'ornament' ? 'mosaic' : 'ornament');
+  rebuildPhotoSlots();
+  updateHint();
+  toast(mode === 'mosaic' ? '已切换到：照片拼树' : '已切换到：照片挂饰');
+});
+
+window.addEventListener('dragover', function(e){ e.preventDefault(); });
+window.addEventListener('drop', function(e){
+  e.preventDefault();
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length){
+    addFiles(e.dataTransfer.files);
+  }
 });
 
 /* ===== 启动 ===== */
