@@ -135,6 +135,7 @@ body.lit .controls{opacity:1;pointer-events:auto}
   <div class="btn" id="btnShare"><span>分享 · 二维码</span></div>
   <div class="btn" id="btnUpload"><span>添加照片</span></div>
   <div class="btn" id="btnMode"><span>挂饰 ↔ 照片树</span></div>
+  <div class="btn" id="btnPublish" style="display:none"><span>发布到分享树</span></div>
   <div class="btn" id="btnClear" style="display:none"><span>清空照片</span></div>
   <div class="btn on" id="btnDed"><span>寄语</span></div>
 </div>
@@ -885,6 +886,7 @@ var fileInput = document.getElementById('fileInput');
 var btnUpload = document.getElementById('btnUpload');
 var btnMode = document.getElementById('btnMode');
 var btnClear = document.getElementById('btnClear');
+var btnPublish = document.getElementById('btnPublish');
 var photoHint = document.getElementById('photoHint');
 
 /* ===== 照片本地持久化：存在浏览器 IndexedDB 里，刷新/重开都还在 ===== */
@@ -961,10 +963,120 @@ function fileToDataURL(file){
 
 function updateHint(){
   if (!photoHint) return;
+  var mine = 0, sh = 0, k, p;
+  for (k = 0; k < photos.length; k++){ p = photos[k]; if (p.shared) sh++; else mine++; }
   photoHint.textContent = photos.length
-    ? ('已添加 ' + photos.length + ' 张照片 · 当前：' + (mode === 'mosaic' ? '照片拼树' : '照片挂饰'))
+    ? ('共 ' + photos.length + ' 张照片 · 当前：' + (mode === 'mosaic' ? '照片拼树' : '照片挂饰') + (sh ? '（其中分享 ' + sh + ' 张）' : ''))
     : '';
-  if (btnClear) btnClear.style.display = photos.length ? '' : 'none';
+  if (btnClear) btnClear.style.display = mine ? '' : 'none';
+  if (btnPublish) btnPublish.style.display = mine ? '' : 'none';
+}
+
+/* ===== 共享照片：存在仓库 shared/ 目录，任何人打开链接都看得到 ===== */
+var SHARED_MANIFEST = 'shared/photos.json';
+function loadShared(){
+  return fetch(SHARED_MANIFEST + '?v=' + Date.now(), { cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(list){
+      if (!Array.isArray(list)) return;
+      list.slice(0, 30).forEach(function(item){
+        var src = (typeof item === 'string') ? item : (item && item.src);
+        if (!src) return;
+        var im = new Image();
+        im.onload = function(){
+          if (photos.length >= 30) return;
+          photos.push({ img: im, id: -1, shared: true });
+          rebuildPhotoSlots();
+          updateHint();
+        };
+        im.onerror = function(){};
+        im.src = src;
+      });
+    })
+    .catch(function(){});
+}
+
+/* ===== 发布到分享树（写入自己的 GitHub 仓库，需要一次令牌授权） ===== */
+var GH_REPO = 'CCHH-CTRL/christmas-tree-v17.6', GH_BRANCH = 'main', TOKEN_KEY = 'ct_gh_token';
+function b64ToText(b64){
+  var raw = atob((b64 || '').replace(/\s/g, ''));
+  try { return decodeURIComponent(Array.prototype.map.call(raw, function(c){ return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2); }).join('')); }
+  catch (e){ return raw; }
+}
+function textToB64(str){ return btoa(unescape(encodeURIComponent(str))); }
+function ghReq(path, method, body){
+  var tok = localStorage.getItem(TOKEN_KEY) || '';
+  return fetch('https://api.github.com/repos/' + GH_REPO + '/contents/' + path, {
+    method: method || 'GET',
+    headers: {
+      'Authorization': 'Bearer ' + tok,
+      'Accept': 'application/vnd.github+json',
+      'Content-Type': 'application/json'
+    },
+    body: body ? JSON.stringify(body) : undefined
+  }).then(function(r){
+    if (r.status === 404) return null;
+    if (!r.ok){
+      return r.text().then(function(t){ throw new Error('HTTP ' + r.status + ' · ' + t.slice(0, 140)); });
+    }
+    return r.json();
+  });
+}
+
+function publishPhotos(){
+  var mine = [], k, p;
+  for (k = 0; k < photos.length; k++){ p = photos[k]; if (!p.shared) mine.push(p); }
+  if (!mine.length){ toast('先添加照片再发布'); return; }
+  var tok = localStorage.getItem(TOKEN_KEY);
+  if (!tok){
+    var input = window.prompt('粘贴 GitHub 令牌（Fine-grained token，勾选 Contents: Read and write），只需填一次\n以后发布会自动用它', '');
+    tok = (input || '').replace(/\s/g, '');
+    if (!tok) return;
+    localStorage.setItem(TOKEN_KEY, tok);
+  }
+  toast('正在发布，请稍候…');
+  (async function(){
+    var recs = [];
+    try { recs = (await pdbAll()) || []; } catch (e){ recs = []; }
+    var manifest = [], sha = null;
+    try {
+      var m = await ghReq('shared/photos.json', 'GET');
+      if (m){
+        sha = m.sha;
+        var parsed = JSON.parse(b64ToText(m.content));
+        if (Array.isArray(parsed)) manifest = parsed;
+      }
+    } catch (e){ /* 首次没有这个文件，新建即可 */ }
+    var added = 0;
+    for (var i = 0; i < mine.length; i++){
+      var rec = null;
+      for (var j = 0; j < recs.length; j++){ if (recs[j].id === mine[i].id){ rec = recs[j]; break; } }
+      if (!rec || !rec.data) continue;
+      var name = 'shared/p' + Math.round(mine[i].id || 0) + '.jpg';
+      var old = await ghReq(name, 'GET');
+      await ghReq(name, 'PUT', {
+        message: 'add photo ' + name,
+        content: rec.data.split(',')[1] || '',
+        branch: GH_BRANCH,
+        sha: old ? old.sha : undefined
+      });
+      if (manifest.indexOf(name) < 0) manifest.push(name);
+      added++;
+    }
+    if (manifest.length > 30) manifest = manifest.slice(-30);
+    var body = {
+      message: 'update shared photos manifest',
+      content: textToB64(JSON.stringify(manifest, null, 2)),
+      branch: GH_BRANCH
+    };
+    if (sha) body.sha = sha;
+    await ghReq('shared/photos.json', 'PUT', body);
+    for (var q = 0; q < mine.length; q++){ mine[q].shared = true; }
+    updateHint();
+    toast('已发布 ' + added + ' 张 · 约半分钟后所有人可见');
+  })().catch(function(err){
+    toast('发布失败：' + (err && err.message ? err.message : '检查令牌权限'));
+  });
 }
 
 function addFiles(files){
@@ -1005,6 +1117,7 @@ function restorePhotos(){
   }).catch(function(){});
 }
 restorePhotos();
+loadShared();
 
 btnUpload.addEventListener('click', function(){ fileInput.click(); });
 fileInput.addEventListener('change', function(){
@@ -1015,16 +1128,25 @@ fileInput.addEventListener('change', function(){
 if (btnClear){
   var clearArmed = 0;
   btnClear.addEventListener('click', function(){
-    if (!photos.length) return;
-    if (Date.now() - clearArmed > 3000){ clearArmed = Date.now(); toast('再点一次「清空照片」确认清除'); return; }
+    var mine = 0, k;
+    for (k = 0; k < photos.length; k++){ if (!photos[k].shared) mine++; }
+    if (!mine) return;
+    if (Date.now() - clearArmed > 3000){ clearArmed = Date.now(); toast('再点一次「清空照片」确认清除（只清本机照片）'); return; }
     clearArmed = 0;
+    var keep = [];
+    for (k = 0; k < photos.length; k++){ if (photos[k].shared) keep.push(photos[k]); }
     photos.length = 0;
+    for (k = 0; k < keep.length; k++) photos.push(keep[k]);
     photoSlots = [];
     rebuildPhotoSlots();
     updateHint();
     pdbClear().catch(function(){});
-    toast('已清空照片');
+    toast('已清空本机照片');
   });
+}
+
+if (btnPublish){
+  btnPublish.addEventListener('click', publishPhotos);
 }
 
 btnMode.addEventListener('click', function(){
